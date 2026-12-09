@@ -73,7 +73,7 @@
     "commands": [
       {
         "command": "c3.reinstallTools",
-        "title": "Re-download tools (c3-lsp and c3fmt)",
+        "title": "Re-download tools (c3_ls and c3fmt)",
         "category": "C3"
       },
       {
@@ -96,13 +96,13 @@
           "c3.lsp.enable": {
             "type": "boolean",
             "default": true,
-            "description": "Enables the language server"
+            "description": "Enables the language server, c3_ls"
           },
           "c3.lsp.path": {
             "type": "string",
             "default": null,
             "scope": "machine",
-            "markdownDescription": "The path to the **c3-lsp** binary. If left empty, the extension downloads and manages it automatically. Set this to use a custom build. To disable the language server entirely, turn off `#c3.lsp.enable#`."
+            "markdownDescription": "The path to the [c3_ls](https://github.com/ManuLinares/c3_ls) binary. If left empty, `c3_ls` on PATH is used, otherwise the extension downloads and manages it automatically. Set this to use a custom build. To disable the language server entirely, turn off `#c3.lsp.enable#`."
           },
           "c3.lsp.sendCrashReports": {
             "type": "boolean",
@@ -150,16 +150,26 @@
             "scope": "machine",
             "markdownDescription": "Path to the debug adapter for the backend selected in `#c3.debug.backend#` — `lldb-dap` for **lldb**, GDB 14+ with DAP support (`--interpreter=dap`) for **gdb**.\n\nLeave empty to find it automatically: `lldb-dap` is looked up on `PATH`, then via `xcrun -f lldb-dap`, then in the Homebrew LLVM and Xcode Command Line Tools locations; GDB is taken from `PATH`.\n\nA launch configuration can override this per backend with its own `lldbDapPath` or `gdbPath` attribute."
           },
-          "c3.format.enable": {
-            "type": "boolean",
-            "default": true,
-            "markdownDescription": "Enables formatting via [c3fmt](https://github.com/lmichaudel/c3fmt)"
+          "c3.format.formatter": {
+            "type": "string",
+            "enum": [
+              "c3_ls",
+              "c3fmt",
+              "none"
+            ],
+            "markdownEnumDescriptions": [
+              "Format with the C3 language server, [c3_ls](https://github.com/ManuLinares/c3_ls).",
+              "Format with [c3fmt](https://github.com/lmichaudel/c3fmt), downloaded and managed by the extension unless `#c3.format.path#` is set.",
+              "No formatting."
+            ],
+            "default": "c3_ls",
+            "markdownDescription": "Which tool formats C3 files. Only the selected one is registered, so VS Code never asks which formatter to use."
           },
           "c3.format.path": {
             "type": "string",
             "default": null,
             "scope": "machine",
-            "markdownDescription": "The path to the `c3fmt` binary. If left empty, the extension downloads and manages it automatically. Set this to use a custom build. To disable formatting entirely, turn off `#c3.format.enable#`."
+            "markdownDescription": "The path to the `c3fmt` binary. If left empty, `c3fmt` on PATH is used, otherwise the extension downloads and manages it automatically. Set this to use a custom build. Used only when `#c3.format.formatter#` is `c3fmt`."
           }
         }
       },
@@ -171,7 +181,7 @@
           "c3.tools.checkForUpdate": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "Whether to automatically check for new versions of the managed binaries on startup.\n\nThe actions below apply to **both** tools, c3-lsp and c3fmt:\n\n[Check for updates now](command:c3.checkForUpdates) — asks GitHub for the latest release of each and offers to install what is newer.\n\n[Re-download tools](command:c3.reinstallTools) — deletes both managed binaries and downloads the latest release of each, whatever version is installed."
+            "markdownDescription": "Whether to automatically check for new versions of the managed binaries on startup.\n\nThe actions below apply to **both** tools, [c3_ls](https://github.com/ManuLinares/c3_ls) and [c3fmt](https://github.com/lmichaudel/c3fmt):\n\n[Check for updates now](command:c3.checkForUpdates) — asks GitHub for the latest release of each and offers to install what is newer.\n\n[Re-download tools](command:c3.reinstallTools) — deletes both managed binaries and downloads the latest release of each, whatever version is installed."
           }
         }
       }

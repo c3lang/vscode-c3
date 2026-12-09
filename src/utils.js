@@ -24,6 +24,27 @@ export function shouldCheckForUpdate() {
 	return Boolean(vscode.workspace.getConfiguration("c3.tools").get("checkForUpdate"));
 }
 
+// "c3_ls", "c3fmt" or "none".
+export function formatterChoice() {
+	return vscode.workspace.getConfiguration("c3.format").get("formatter");
+}
+
+// Absolute path of the executable `name` on PATH, or null.
+export function findOnPath(name) {
+	const file = process.platform === "win32" ? name + ".exe" : name;
+	for (const dir of (process.env.PATH || "").split(path.delimiter)) {
+		if (!dir) continue;
+		const candidate = path.join(dir, file);
+		try {
+			if (fs.statSync(candidate).isFile()) {
+				fs.accessSync(candidate, fs.constants.X_OK);
+				return candidate;
+			}
+		} catch {}
+	}
+	return null;
+}
+
 // Bare command names are left to PATH resolution at spawn time; only absolute paths
 // can be meaningfully checked here.
 export async function binaryExists(binPath) {

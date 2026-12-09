@@ -1,7 +1,8 @@
 import vscode from "vscode";
-import { reinstallLSP, checkUpdate, restartServer } from "./lsp";
-import { reinstallC3Fmt, checkC3FmtUpdate } from "./c3fmt";
+import { reinstallLSP, checkUpdate, restartServer, resolveServerPath } from "./lsp";
+import { reinstallC3Fmt, checkC3FmtUpdate, resolveFormatterPath } from "./c3fmt";
 import { setupFormat } from "./format";
+import { formatterChoice } from "./utils";
 
 // Manual entry points for the two managed binaries. Everything here is also done
 // automatically on activation; these exist for the cases automation cannot reach:
@@ -49,20 +50,24 @@ async function reinstallTools(context) {
     const results = [];
 
     if (isEnabled("c3.lsp")) {
-        if (await useManagedBinary("c3.lsp", "c3-lsp", "c3.lsp.path")) {
+        if (resolveServerPath(context)?.onPath) {
+            results.push("c3_ls is used from PATH");
+        } else if (await useManagedBinary("c3.lsp", "c3_ls", "c3.lsp.path")) {
             const installed = await reinstallLSP(context);
-            results.push(describeInstall("c3-lsp", installed));
+            results.push(describeInstall("c3_ls", installed));
             // The running client still holds the binary that was just replaced, so
             // restart it rather than making the user reload the window. Skipped when
             // the fresh copy does not run: reinstallLSP has already said why.
             if (installed) await restartServer(context);
         } else {
-            results.push("c3-lsp left on its custom path");
+            results.push("c3_ls left on its custom path");
         }
     }
 
-    if (isEnabled("c3.format")) {
-        if (await useManagedBinary("c3.format", "c3fmt", "c3.format.path")) {
+    if (formatterChoice() === "c3fmt") {
+        if (resolveFormatterPath(context)?.onPath) {
+            results.push("c3fmt is used from PATH");
+        } else if (await useManagedBinary("c3.format", "c3fmt", "c3.format.path")) {
             const installed = await reinstallC3Fmt(context);
             results.push(describeInstall("c3fmt", installed));
             // Re-registers the formatting provider, which had captured the old path
@@ -87,7 +92,7 @@ async function checkForUpdates(context) {
         results.push(describeCheck(result));
     }
 
-    if (isEnabled("c3.format")) {
+    if (formatterChoice() === "c3fmt") {
         const result = await checkC3FmtUpdate(context);
         results.push(describeCheck(result));
         if (result?.state === "updated") await setupFormat(context);
@@ -131,6 +136,7 @@ function describeCheck(result) {
         case "updated": return `${result.tool} updated to ${result.latest}`;
         case "available": return `${result.tool} ${result.latest} is available`;
         case "missing": return `${result.tool} is not installed`;
+        case "on_path": return `${result.tool} is used from PATH (${result.current})`;
         // "unknown": the release could not be fetched or the binary could not be
         // asked its version. Both paths report the specifics themselves.
         default: return `${result?.tool ?? "tool"}: could not be checked`;

@@ -1,6 +1,6 @@
 {
     "c3.lsp.enable": true,
-    "c3.format.enable": true,
+    "c3.format.formatter": "c3fmt",
     "c3.lsp.path": "dummy_lsp",
     "c3.format.path": "dummy_fmt",
     "c3.tools.checkForUpdate": false

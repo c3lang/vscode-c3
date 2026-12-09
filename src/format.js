@@ -2,6 +2,7 @@ import vscode from "vscode";
 import { spawn } from "child_process";
 import path from "path";
 import { resolveFormatterPath, supportsStdinFilepath } from "./c3fmt";
+import { formatterChoice } from "./utils";
 
 function runC3Fmt(text, formatterPath, filepathHint) {
 	return new Promise((resolve, reject) => {
@@ -59,9 +60,7 @@ export async function setupFormat(context) {
 	registration?.dispose();
 	registration = null;
 
-	const fmtConfig = vscode.workspace.getConfiguration("c3.format");
-
-	if (!fmtConfig.get("enable")) return;
+	if (formatterChoice() !== "c3fmt") return;
 
 	const formatter = resolveFormatterPath(context);
 	if (!formatter) return;

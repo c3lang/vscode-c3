@@ -1,6 +1,8 @@
 import { activate as activateLS, deactivate as deactivateLS } from './lsp';
 import { setupC3 } from './setupC3';
 import { setupC3Fmt } from './c3fmt';
+import { restartServer } from './lsp';
+import vscode from 'vscode';
 import { setupFormat } from './format';
 import { setupDebug } from './debug';
 import { registerCommands } from './commands';
@@ -22,6 +24,14 @@ export async function activate(context) {
     if (lspReady) {
         await activateLS(context);
     }
+
+    // Apply a new formatter choice without reloading.
+    context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(async (event) => {
+        if (!event.affectsConfiguration("c3.format.formatter")) return;
+        await setupC3Fmt(context);
+        await setupFormat(context);
+        if (lspReady) await restartServer(context);
+    }));
 }
 
 export async function deactivate() {

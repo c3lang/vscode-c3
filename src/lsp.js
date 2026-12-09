@@ -4,7 +4,7 @@ import { promisify } from "util";
 import { getJson } from "./http";
 import semver from "semver";
 import vscode from "vscode";
-import { downloadAndExtractArtifact, isManagedPath, binaryExists, shouldCheckForUpdate } from "./utils";
+import { downloadAndExtractArtifact, isManagedPath, binaryExists, shouldCheckForUpdate, formatterChoice, findOnPath } from "./utils";
 import { LanguageClient } from 'vscode-languageclient/node';
 import { Trace } from 'vscode-jsonrpc';
 
@@ -127,11 +127,11 @@ export async function activate(context) {
 	};
 
     if (shouldCheckForUpdate()) {
-        checkUpdate(context).catch((err) => console.log("C3LSP update check failed:", err));
+        checkUpdate(context).catch((err) => console.log("c3_ls update check failed:", err));
     }
 
-    client = new LanguageClient("C3LSP", serverOptions, clientOptions);
-    client.registerFeature({
+    client = new LanguageClient("c3_ls", serverOptions, clientOptions);
+    if (formatterChoice() !== "c3_ls") client.registerFeature({
         fillClientCapabilities(capabilities) {
             if (capabilities.textDocument) {
                 delete capabilities.textDocument.formatting;
@@ -177,7 +177,7 @@ async function fetchLatestRelease() {
             assets: release.assets || [],
         };
     } catch (err) {
-        console.log("Error fetching C3LSP release:", err);
+        console.log("Error fetching c3_ls release:", err);
         return null;
     }
 }
@@ -197,7 +197,7 @@ function getAssetUrl(release) {
 }
 
 // Name used when reporting on this tool to the user.
-const TOOL = "c3-lsp";
+const TOOL = "c3_ls";
 
 // Compares the installed server against the latest release and offers the update.
 // The activation-time caller ignores the return value; the manual "check for
@@ -206,6 +206,7 @@ const TOOL = "c3-lsp";
 export async function checkUpdate(context) {
     const server = resolveServerPath(context);
     if (!server) return { tool: TOOL, state: "missing" };
+    if (server.onPath) return { tool: TOOL, state: "on_path", current: server.path };
 
     const { version: currentVersion, error: versionError } = await getVersion(server.path, "--version");
     // A binary we manage that cannot report a parseable version is either broken
@@ -235,7 +236,7 @@ export async function checkUpdate(context) {
         return { tool: TOOL, state: "current", current: currentVersion };
     }
 
-    const response = await vscode.window.showInformationMessage("New version of C3LSP available: " + release.version, "Install", "Ignore");
+    const response = await vscode.window.showInformationMessage("New version of c3_ls available: " + release.version, "Install", "Ignore");
     if (response === "Install") {
         await deactivate();
         const installed = await installLSP(context, release);
@@ -254,11 +255,14 @@ export async function checkUpdate(context) {
     return { tool: TOOL, state: "available", current: currentVersion, latest: release.version };
 }
 
-// The server to run: an explicit `c3.lsp.path` wins, otherwise the install we
-// manage. `managed` says whether we own the binary and may replace it silently.
+// The server to run: an explicit `c3.lsp.path`, then `c3_ls` on PATH, then the install
+// we manage. `managed` says whether we own the binary and may replace it silently.
 export function resolveServerPath(context) {
     const configured = vscode.workspace.getConfiguration("c3.lsp").get("path");
     if (configured) return { path: configured, managed: false };
+
+    const onPath = findOnPath("c3_ls");
+    if (onPath) return { path: onPath, managed: false, onPath: true };
 
     const installed = context.globalState.get(STATE_PATH);
     if (installed) return { path: installed, managed: true };
@@ -388,14 +392,14 @@ export async function installLSP(context, release) {
     if (!release) {
         release = await fetchLatestRelease();
         if (!release) {
-            vscode.window.showErrorMessage("Failed to fetch C3LSP release information");
+            vscode.window.showErrorMessage("Failed to fetch c3_ls release information");
             return;
         }
     }
 
     const url = getAssetUrl(release);
     if (!url) {
-        vscode.window.showErrorMessage(`No C3LSP binary available for your platform: ${platform()} ${machine()}`);
+        vscode.window.showErrorMessage(`No c3_ls binary available for your platform: ${platform()} ${machine()}`);
         return;
     }
 
@@ -408,7 +412,7 @@ export async function installLSP(context, release) {
     );
 
     if (!lsPath) {
-        vscode.window.showErrorMessage("Failed to install C3LSP");
+        vscode.window.showErrorMessage("Failed to install c3_ls");
         return null;
     }
 
@@ -480,7 +484,7 @@ export async function reportUnrunnableServer(context, server, probeError) {
     brokenServerReported = true;
 
     // The popup carries one line; keep the whole error where a bug report can find it.
-    console.log("C3LSP cannot start:", probeError);
+    console.log("c3_ls cannot start:", probeError);
 
     const choice = await vscode.window.showErrorMessage(
         `The C3 language server at ${server.path} cannot run on this system: ` +
@@ -500,7 +504,7 @@ export async function reportUnrunnableServer(context, server, probeError) {
         // The download itself failed (e.g. network error): installLSP's own
         // error popups cover the release/asset cases, but the fetch can also
         // throw, which would otherwise surface as an unhandled rejection.
-        console.log("C3LSP re-download failed:", err);
+        console.log("c3_ls re-download failed:", err);
         return false;
     }
     if (!installedPath) return false;
@@ -515,7 +519,7 @@ export async function reportUnrunnableServer(context, server, probeError) {
     }
 
     brokenServerReported = true;
-    console.log("C3LSP still cannot start after re-download:", probe.error);
+    console.log("c3_ls still cannot start after re-download:", probe.error);
     vscode.window.showErrorMessage(
         `The re-downloaded C3 language server still cannot run on this system: ` +
         `${serverFailureReason(probe.error)}.`,

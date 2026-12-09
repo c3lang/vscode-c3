@@ -58,6 +58,7 @@ export async function setupC3(context) {
         // A binary we manage gets its own popup: a re-download is worth offering, but
         // only alongside the reason it may not help. A path the user set is theirs,
         // so there the offer is to switch to the managed server instead.
+        if (server.onPath) return reportBrokenOnPath(server, `The C3 language server at ${server.path} cannot run on this system: ${serverFailureReason(failure)}.`);
         const answered = server.managed
             ? reportUnrunnableServer(context, server, failure)
             : askToInstallManaged(
@@ -94,8 +95,15 @@ async function repair(context, server, reason) {
     // Ours to replace, so there is nothing to ask and the caller can wait for the
     // replacement.
     if (server.managed) return Boolean(await installLSP(context));
+    if (server.onPath) return reportBrokenOnPath(server, reason);
 
     repairInBackground(context, askToInstallManaged(context, server, reason));
+    return false;
+}
+
+// A managed install would not help: PATH would still win over it.
+function reportBrokenOnPath(server, reason) {
+    vscode.window.showErrorMessage(`${reason} It was found on PATH; fix or remove it, or set c3.lsp.path.`);
     return false;
 }
 
@@ -122,5 +130,5 @@ async function askToInstallManaged(context, server, reason) {
 function repairInBackground(context, repaired) {
     repaired
         .then((ready) => (ready ? restartServer(context) : undefined))
-        .catch((err) => console.log("C3LSP repair failed:", err));
+        .catch((err) => console.log("c3_ls repair failed:", err));
 }

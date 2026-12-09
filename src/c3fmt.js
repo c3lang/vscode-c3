@@ -3,7 +3,7 @@ import childProcess from "child_process";
 import { getJson } from "./http";
 import semver from "semver";
 import vscode from "vscode";
-import { downloadAndExtractArtifact, isManagedPath, binaryExists, shouldCheckForUpdate } from "./utils";
+import { downloadAndExtractArtifact, isManagedPath, binaryExists, shouldCheckForUpdate, formatterChoice, findOnPath } from "./utils";
 
 const GITHUB_API_URL = "https://api.github.com/repos/lmichaudel/c3fmt/releases/latest";
 const GITHUB_RELEASE_URL = "https://github.com/lmichaudel/c3fmt/releases/download";
@@ -67,11 +67,14 @@ function getVersion(filePath) {
 	}
 }
 
-// The formatter to run: an explicit `c3.format.path` wins, otherwise the install we
-// manage. `managed` says whether we own the binary and may replace it silently.
+// The formatter to run: an explicit `c3.format.path`, then `c3fmt` on PATH, then the
+// install we manage. `managed` says whether we own the binary and may replace it silently.
 export function resolveFormatterPath(context) {
 	const configured = vscode.workspace.getConfiguration("c3.format").get("path");
 	if (configured) return { path: configured, managed: false };
+
+	const onPath = findOnPath("c3fmt");
+	if (onPath) return { path: onPath, managed: false, onPath: true };
 
 	const installed = context.globalState.get(STATE_PATH);
 	if (installed) return { path: installed, managed: true };
@@ -161,6 +164,9 @@ export async function reinstallC3Fmt(context) {
 // As with the language server, the return value exists for the manual "check for
 // updates" command; the activation-time caller ignores it.
 export async function checkC3FmtUpdate(context) {
+	const formatterOnPath = resolveFormatterPath(context);
+	if (formatterOnPath?.onPath) return { tool: TOOL, state: "on_path", current: formatterOnPath.path };
+
 	const release = await fetchLatestRelease();
 	if (!release || !release.version) return { tool: TOOL, state: "unknown" };
 
@@ -195,9 +201,7 @@ export async function checkC3FmtUpdate(context) {
 }
 
 export async function setupC3Fmt(context) {
-	const fmtConfig = vscode.workspace.getConfiguration("c3.format");
-
-	if (!fmtConfig.get("enable")) return;
+	if (formatterChoice() !== "c3fmt") return;
 	if (context.extensionMode === vscode.ExtensionMode.Test) return;
 
 	await migrateManagedFmtPath(context);
