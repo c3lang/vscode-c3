@@ -130,5 +130,5 @@ async function askToInstallManaged(context, server, reason) {
 function repairInBackground(context, repaired) {
     repaired
         .then((ready) => (ready ? restartServer(context) : undefined))
-        .catch((err) => console.log("c3_ls repair failed:", err));
+        .catch((err) => console.log("c3ls repair failed:", err));
 }

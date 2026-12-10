@@ -51,16 +51,16 @@ async function reinstallTools(context) {
 
     if (isEnabled("c3.lsp")) {
         if (resolveServerPath(context)?.onPath) {
-            results.push("c3_ls is used from PATH");
-        } else if (await useManagedBinary("c3.lsp", "c3_ls", "c3.lsp.path")) {
+            results.push("c3ls is used from PATH");
+        } else if (await useManagedBinary("c3.lsp", "c3ls", "c3.lsp.path")) {
             const installed = await reinstallLSP(context);
-            results.push(describeInstall("c3_ls", installed));
+            results.push(describeInstall("c3ls", installed));
             // The running client still holds the binary that was just replaced, so
             // restart it rather than making the user reload the window. Skipped when
             // the fresh copy does not run: reinstallLSP has already said why.
             if (installed) await restartServer(context);
         } else {
-            results.push("c3_ls left on its custom path");
+            results.push("c3ls left on its custom path");
         }
     }
 

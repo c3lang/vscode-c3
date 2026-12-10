@@ -24,7 +24,7 @@ export function shouldCheckForUpdate() {
 	return Boolean(vscode.workspace.getConfiguration("c3.tools").get("checkForUpdate"));
 }
 
-// "c3_ls", "c3fmt" or "none".
+// "c3ls", "c3fmt" or "none".
 export function formatterChoice() {
 	return vscode.workspace.getConfiguration("c3.format").get("formatter");
 }

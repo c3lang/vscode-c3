@@ -10,7 +10,7 @@ import { Trace } from 'vscode-jsonrpc';
 
 const execFile = promisify(childProcess.execFile);
 
-const GITHUB_API_URL = "https://api.github.com/repos/ManuLinares/c3_ls/releases/latest";
+const GITHUB_API_URL = "https://api.github.com/repos/c3lang/c3ls/releases/latest";
 
 // Subdirectory of globalStorageUri holding the server this extension downloads.
 const INSTALL_DIR = "c3_ls_install";
@@ -127,11 +127,11 @@ export async function activate(context) {
 	};
 
     if (shouldCheckForUpdate()) {
-        checkUpdate(context).catch((err) => console.log("c3_ls update check failed:", err));
+        checkUpdate(context).catch((err) => console.log("c3ls update check failed:", err));
     }
 
-    client = new LanguageClient("c3_ls", serverOptions, clientOptions);
-    if (formatterChoice() !== "c3_ls") client.registerFeature({
+    client = new LanguageClient("c3ls", serverOptions, clientOptions);
+    if (formatterChoice() !== "c3ls") client.registerFeature({
         fillClientCapabilities(capabilities) {
             if (capabilities.textDocument) {
                 delete capabilities.textDocument.formatting;
@@ -177,7 +177,7 @@ async function fetchLatestRelease() {
             assets: release.assets || [],
         };
     } catch (err) {
-        console.log("Error fetching c3_ls release:", err);
+        console.log("Error fetching c3ls release:", err);
         return null;
     }
 }
@@ -187,7 +187,7 @@ function getAssetUrl(release) {
     const arch = ARCH_MAP[machine()];
     if (!plat || !arch) return null;
 
-    const prefix = `c3_ls-${plat}-${arch}`;
+    const prefix = `c3ls-${plat}-${arch}`;
     const asset = release.assets.find((a) => a.name.startsWith(prefix));
     if (asset) {
         return asset.browser_download_url;
@@ -197,7 +197,7 @@ function getAssetUrl(release) {
 }
 
 // Name used when reporting on this tool to the user.
-const TOOL = "c3_ls";
+const TOOL = "c3ls";
 
 // Compares the installed server against the latest release and offers the update.
 // The activation-time caller ignores the return value; the manual "check for
@@ -236,7 +236,7 @@ export async function checkUpdate(context) {
         return { tool: TOOL, state: "current", current: currentVersion };
     }
 
-    const response = await vscode.window.showInformationMessage("New version of c3_ls available: " + release.version, "Install", "Ignore");
+    const response = await vscode.window.showInformationMessage("New version of c3ls available: " + release.version, "Install", "Ignore");
     if (response === "Install") {
         await deactivate();
         const installed = await installLSP(context, release);
@@ -255,13 +255,13 @@ export async function checkUpdate(context) {
     return { tool: TOOL, state: "available", current: currentVersion, latest: release.version };
 }
 
-// The server to run: an explicit `c3.lsp.path`, then `c3_ls` on PATH, then the install
+// The server to run: an explicit `c3.lsp.path`, then `c3ls` on PATH, then the install
 // we manage. `managed` says whether we own the binary and may replace it silently.
 export function resolveServerPath(context) {
     const configured = vscode.workspace.getConfiguration("c3.lsp").get("path");
     if (configured) return { path: configured, managed: false };
 
-    const onPath = findOnPath("c3_ls");
+    const onPath = findOnPath("c3ls");
     if (onPath) return { path: onPath, managed: false, onPath: true };
 
     const installed = context.globalState.get(STATE_PATH);
@@ -392,27 +392,27 @@ export async function installLSP(context, release) {
     if (!release) {
         release = await fetchLatestRelease();
         if (!release) {
-            vscode.window.showErrorMessage("Failed to fetch c3_ls release information");
+            vscode.window.showErrorMessage("Failed to fetch c3ls release information");
             return;
         }
     }
 
     const url = getAssetUrl(release);
     if (!url) {
-        vscode.window.showErrorMessage(`No c3_ls binary available for your platform: ${platform()} ${machine()}`);
+        vscode.window.showErrorMessage(`No c3ls binary available for your platform: ${platform()} ${machine()}`);
         return;
     }
 
     const lsPath = await downloadAndExtractArtifact(
-        "c3_ls",
-        "c3_ls",
+        "c3ls",
+        "c3ls",
         vscode.Uri.joinPath(context.globalStorageUri, INSTALL_DIR),
         url,
         [],
     );
 
     if (!lsPath) {
-        vscode.window.showErrorMessage("Failed to install c3_ls");
+        vscode.window.showErrorMessage("Failed to install c3ls");
         return null;
     }
 
@@ -484,7 +484,7 @@ export async function reportUnrunnableServer(context, server, probeError) {
     brokenServerReported = true;
 
     // The popup carries one line; keep the whole error where a bug report can find it.
-    console.log("c3_ls cannot start:", probeError);
+    console.log("c3ls cannot start:", probeError);
 
     const choice = await vscode.window.showErrorMessage(
         `The C3 language server at ${server.path} cannot run on this system: ` +
@@ -504,7 +504,7 @@ export async function reportUnrunnableServer(context, server, probeError) {
         // The download itself failed (e.g. network error): installLSP's own
         // error popups cover the release/asset cases, but the fetch can also
         // throw, which would otherwise surface as an unhandled rejection.
-        console.log("c3_ls re-download failed:", err);
+        console.log("c3ls re-download failed:", err);
         return false;
     }
     if (!installedPath) return false;
@@ -519,7 +519,7 @@ export async function reportUnrunnableServer(context, server, probeError) {
     }
 
     brokenServerReported = true;
-    console.log("c3_ls still cannot start after re-download:", probe.error);
+    console.log("c3ls still cannot start after re-download:", probe.error);
     vscode.window.showErrorMessage(
         `The re-downloaded C3 language server still cannot run on this system: ` +
         `${serverFailureReason(probe.error)}.`,
