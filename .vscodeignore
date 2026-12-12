@@ -7,3 +7,8 @@ example.c3
 Makefile
 dist/test/**
 src/**
+.github/**
+build_syntax.js
+syntaxes/c3.tmLanguage.yml
+syntaxes/c3.tmLanguage.json
+dist/**/*.map
