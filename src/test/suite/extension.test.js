@@ -44,7 +44,7 @@ suite('Extension Test Suite', () => {
 
     // The buttons hang off this setting's description, and it is alone in its own
     // configuration group so that nothing can sort above it: that is what keeps
-    // them out of the c3-lsp and c3fmt sections, which they do not belong to.
+    // them out of the c3.lsp and c3.format sections, which they do not belong to.
     test('Tools section should host the update setting and nothing else', () => {
         const ext = vscode.extensions.getExtension('c3.vscode-c3');
         const groups = ext.packageJSON.contributes.configuration;

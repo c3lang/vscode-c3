@@ -322,6 +322,7 @@
     "esbuild-base": "esbuild ./src/extension.js --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node",
     "esbuild": "npm run esbuild-base -- --sourcemap",
     "pretest": "node ./build_syntax.js && npm run esbuild",
-    "test": "node ./src/test/runTest.js"
+    "test:unit": "esbuild ./src/test/unit/tools.test.js --bundle --outfile=dist/test/unit.test.js --format=cjs --platform=node --alias:vscode=./src/test/unit/vscode-stub.js && mocha --ui tdd dist/test/unit.test.js",
+    "test": "npm run test:unit && node ./src/test/runTest.js"
   }
 }

@@ -1,8 +1,9 @@
 import vscode from "vscode";
-import { reinstallLSP, checkUpdate, restartServer, resolveServerPath } from "./lsp";
-import { reinstallC3Fmt, checkC3FmtUpdate, resolveFormatterPath } from "./c3fmt";
+import { lspTool, reinstallLSP, checkUpdate, restartServer } from "./lsp";
+import { fmtTool, checkC3FmtUpdate } from "./c3fmt";
 import { setupFormat } from "./format";
 import { formatterChoice } from "./utils";
+import { Source } from "./tools";
 
 // Manual entry points for the two managed binaries. Everything here is also done
 // automatically on activation; these exist for the cases automation cannot reach:
@@ -45,89 +46,91 @@ async function runExclusive(action) {
     }
 }
 
-// Deletes and re-downloads both managed binaries, whatever versions are installed.
+// Per-tool actions for the commands.
+function toolEntries(context) {
+    return [
+        {
+            tool: lspTool,
+            enabled: () => Boolean(vscode.workspace.getConfiguration("c3.lsp").get("enable")),
+            // The running client still holds the replaced binary.
+            reinstall: async () => {
+                const ok = await reinstallLSP(context);
+                if (ok) await restartServer(context);
+                return ok;
+            },
+            check: () => checkUpdate(context),
+            afterUpdate: async () => {},
+        },
+        {
+            tool: fmtTool,
+            enabled: () => formatterChoice() === "c3fmt",
+            // Re-register the formatter with the new path.
+            reinstall: async () => {
+                const ok = Boolean(await fmtTool.install(context));
+                if (ok) await setupFormat(context);
+                return ok;
+            },
+            check: () => checkC3FmtUpdate(context),
+            afterUpdate: () => setupFormat(context),
+        },
+    ];
+}
+
+// Deletes and re-downloads the managed binaries, whatever versions are installed.
 async function reinstallTools(context) {
     const results = [];
 
-    if (isEnabled("c3.lsp")) {
-        if (resolveServerPath(context)?.onPath) {
-            results.push("c3ls is used from PATH");
-        } else if (await useManagedBinary("c3.lsp", "c3ls", "c3.lsp.path")) {
-            const installed = await reinstallLSP(context);
-            results.push(describeInstall("c3ls", installed));
-            // The running client still holds the binary that was just replaced, so
-            // restart it rather than making the user reload the window. Skipped when
-            // the fresh copy does not run: reinstallLSP has already said why.
-            if (installed) await restartServer(context);
-        } else {
-            results.push("c3ls left on its custom path");
-        }
-    }
+    for (const entry of toolEntries(context)) {
+        if (!entry.enabled()) continue;
+        const { name } = entry.tool;
 
-    if (formatterChoice() === "c3fmt") {
-        if (resolveFormatterPath(context)?.onPath) {
-            results.push("c3fmt is used from PATH");
-        } else if (await useManagedBinary("c3.format", "c3fmt", "c3.format.path")) {
-            const installed = await reinstallC3Fmt(context);
-            results.push(describeInstall("c3fmt", installed));
-            // Re-registers the formatting provider, which had captured the old path
-            // — and which is not registered at all when the download that just
-            // succeeded is the first one to do so.
-            if (installed) await setupFormat(context);
-        } else {
-            results.push("c3fmt left on its custom path");
+        let bin = entry.tool.resolve(context);
+        if (bin?.source === Source.CUSTOM) {
+            if (!(await useManagedBinary(entry.tool))) {
+                results.push(`${name} left on its custom path`);
+                continue;
+            }
+            bin = entry.tool.resolve(context);
         }
+        // PATH shadows the managed copy.
+        if (bin?.source === Source.PATH) {
+            results.push(`${name} is used from PATH`);
+            continue;
+        }
+
+        const installed = await entry.reinstall();
+        results.push(installed ? `${name} re-downloaded` : `${name} could not be re-downloaded`);
     }
 
     report(results, "Nothing to re-download: both C3 tools are disabled.");
 }
 
-// Checks both tools for updates and offers to install what is available. Unlike the
-// automatic check this always reports, including when everything is up to date.
+// Checks the tools for updates and reports the result, even when up to date.
 async function checkForUpdates(context) {
     const results = [];
 
-    if (isEnabled("c3.lsp")) {
-        const result = await checkUpdate(context);
+    for (const entry of toolEntries(context)) {
+        if (!entry.enabled()) continue;
+        const result = await entry.check();
         results.push(describeCheck(result));
-    }
-
-    if (formatterChoice() === "c3fmt") {
-        const result = await checkC3FmtUpdate(context);
-        results.push(describeCheck(result));
-        if (result?.state === "updated") await setupFormat(context);
+        if (result?.state === "updated") await entry.afterUpdate();
     }
 
     report(results, "Nothing to check: both C3 tools are disabled.");
 }
 
-function isEnabled(section) {
-    return Boolean(vscode.workspace.getConfiguration(section).get("enable"));
-}
-
-// A path the user set wins over the managed install everywhere else in the
-// extension, so re-downloading the managed copy while one is set would change
-// nothing the user can observe. Offer to clear it rather than silently doing
-// either the useless thing or the surprising one.
-async function useManagedBinary(section, tool, settingId) {
-    const configuration = vscode.workspace.getConfiguration(section);
-    if (!configuration.get("path")) return true;
-
+// A custom path shadows the managed install: offer to clear it.
+async function useManagedBinary(tool) {
     const choice = await vscode.window.showWarningMessage(
-        `${tool} is pinned to a custom binary by the ${settingId} setting. ` +
+        `${tool.name} is pinned to a custom binary by the ${tool.settingId} setting. ` +
         `Clear it and download the version this extension manages?`,
         "Clear and download",
         "Keep custom path",
     );
     if (choice !== "Clear and download") return false;
 
-    // Machine-scoped, so Global is the only target it can be written to.
-    await configuration.update("path", undefined, true);
+    await tool.clearCustomPath();
     return true;
-}
-
-function describeInstall(tool, installed) {
-    return installed ? `${tool} re-downloaded` : `${tool} could not be re-downloaded`;
 }
 
 function describeCheck(result) {
@@ -136,7 +139,8 @@ function describeCheck(result) {
         case "updated": return `${result.tool} updated to ${result.latest}`;
         case "available": return `${result.tool} ${result.latest} is available`;
         case "missing": return `${result.tool} is not installed`;
-        case "on_path": return `${result.tool} is used from PATH (${result.current})`;
+        case "path": return `${result.tool} is used from PATH (${result.current})`;
+        case "custom": return `${result.tool} is used from its custom path (${result.current})`;
         // "unknown": the release could not be fetched or the binary could not be
         // asked its version. Both paths report the specifics themselves.
         default: return `${result?.tool ?? "tool"}: could not be checked`;

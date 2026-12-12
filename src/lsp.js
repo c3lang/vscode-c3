@@ -1,32 +1,13 @@
 import { platform, machine } from "os";
 import childProcess from "child_process";
 import { promisify } from "util";
-import { getJson } from "./http";
-import semver from "semver";
 import vscode from "vscode";
-import { downloadAndExtractArtifact, isManagedPath, binaryExists, shouldCheckForUpdate, formatterChoice, findOnPath } from "./utils";
+import { binaryExists, shouldCheckForUpdate, formatterChoice } from "./utils";
+import { ManagedTool, getVersion, PROBE_TIMEOUT_MS } from "./tools";
 import { LanguageClient } from 'vscode-languageclient/node';
 import { Trace } from 'vscode-jsonrpc';
 
 const execFile = promisify(childProcess.execFile);
-
-const GITHUB_API_URL = "https://api.github.com/repos/c3lang/c3ls/releases/latest";
-
-// Subdirectory of globalStorageUri holding the server this extension downloads.
-const INSTALL_DIR = "c3_ls_install";
-
-// How long a server may take to answer a probe flag before we call it hung. Every
-// probe runs during activation, so this is a ceiling on how long a broken binary can
-// hold up the extension.
-const PROBE_TIMEOUT_MS = 5000;
-
-// globalState keys tracking the server this extension downloaded. The managed path
-// deliberately does not live in `c3.lsp.path`: that setting is user-visible and
-// outlives both the extension and globalStorage, so a stale managed value there used
-// to shadow the real install with no way to recover. See migrateManagedPath.
-const STATE_PATH = "c3lsp.installedPath";
-const STATE_VERSION = "c3lsp.installedVersion";
-const STATE_VERIFIED = "c3lsp.verifiedFor";
 
 const PLATFORM_MAP = {
 	linux: "linux",
@@ -41,6 +22,28 @@ const ARCH_MAP = {
 	aarch64: "aarch64",
 };
 
+export const lspTool = new ManagedTool({
+	name: "c3ls",
+	section: "c3.lsp",
+	releaseApi: "https://api.github.com/repos/c3lang/c3ls/releases/latest",
+	assetUrl(release) {
+		const plat = PLATFORM_MAP[platform()];
+		const arch = ARCH_MAP[machine()];
+		if (!plat || !arch) return null;
+		const prefix = `c3ls-${plat}-${arch}`;
+		return release.assets.find((a) => a.name.startsWith(prefix))?.browser_download_url ?? null;
+	},
+	// 0.4.x installed the same server under this name.
+	legacyInstallDirs: ["c3_ls_install"],
+	// Releases before 0.3 installed pherrymason/c3-lsp, which cannot serve this
+	// extension: see probeServer.
+	obsoleteInstallDirs: ["c3lsp_install"],
+	legacyStatePrefix: "c3lsp",
+});
+
+// The (extension version, binary) pair a probe last succeeded for.
+const STATE_VERIFIED = "c3ls.verifiedFor";
+
 let client = null;
 export async function activate(context) {
     const config = vscode.workspace.getConfiguration("c3");
@@ -51,7 +54,7 @@ export async function activate(context) {
         return;
     }
 
-    const server = resolveServerPath(context);
+    const server = lspTool.resolve(context);
 
     if (!server) {
         return;
@@ -168,130 +171,26 @@ export async function deactivate() {
     client = null;
 }
 
-async function fetchLatestRelease() {
-    try {
-        const release = await getJson(GITHUB_API_URL, { Accept: "application/vnd.github+json" });
-        return {
-            version: semver.parse(release.tag_name),
-            tag: release.tag_name,
-            assets: release.assets || [],
-        };
-    } catch (err) {
-        console.log("Error fetching c3ls release:", err);
-        return null;
-    }
-}
-
-function getAssetUrl(release) {
-    const plat = PLATFORM_MAP[platform()];
-    const arch = ARCH_MAP[machine()];
-    if (!plat || !arch) return null;
-
-    const prefix = `c3ls-${plat}-${arch}`;
-    const asset = release.assets.find((a) => a.name.startsWith(prefix));
-    if (asset) {
-        return asset.browser_download_url;
-    }
-
-    return null;
-}
-
-// Name used when reporting on this tool to the user.
-const TOOL = "c3ls";
-
-// Compares the installed server against the latest release and offers the update.
-// The activation-time caller ignores the return value; the manual "check for
-// updates" command uses it to report a result even when there is nothing to do,
-// since a command that answers with silence looks broken. See describeCheck.
+// Offers an update of the managed server. A managed binary whose version cannot
+// be read is reinstalled, or reported if it cannot run at all.
 export async function checkUpdate(context) {
-    const server = resolveServerPath(context);
-    if (!server) return { tool: TOOL, state: "missing" };
-    if (server.onPath) return { tool: TOOL, state: "on_path", current: server.path };
-
-    const { version: currentVersion, error: versionError } = await getVersion(server.path, "--version");
-    // A binary we manage that cannot report a parseable version is either broken
-    // or left over from a different server. Reinstall instead of giving up, which
-    // would leave the user stuck on it forever.
-    if (!currentVersion) {
-        if (server.managed) {
-            // Present but cannot run at all: a re-download would fail identically
-            // (e.g. the binary needs a newer glibc than this system has), so
-            // surface the real error instead of silently reinstalling.
-            // Missing, or running but unparseable version: reinstall is right.
-            if ((await binaryExists(server.path)) && versionError) {
-                if (await reportUnrunnableServer(context, server, versionError)) {
-                    await restartServer(context);
-                }
-            } else {
-                await installLSP(context);
-            }
-        }
-        return { tool: TOOL, state: "unknown" };
-    }
-
-    const release = await fetchLatestRelease();
-    if (!release || !release.version) return { tool: TOOL, state: "unknown", current: currentVersion };
-
-    if (semver.gte(currentVersion, release.version)) {
-        return { tool: TOOL, state: "current", current: currentVersion };
-    }
-
-    const response = await vscode.window.showInformationMessage("New version of c3ls available: " + release.version, "Install", "Ignore");
-    if (response === "Install") {
+    const result = await lspTool.checkForUpdate(context, async (release) => {
         await deactivate();
         const installed = await installLSP(context, release);
-        if (installed) {
-            await activate(context);
-        }
-        return {
-            tool: TOOL,
-            state: installed ? "updated" : "unknown",
-            current: currentVersion,
-            latest: release.version,
-        };
-    }
+        if (installed) await activate(context);
+        return Boolean(installed);
+    });
 
-    // "Ignore", or the notification was dismissed.
-    return { tool: TOOL, state: "available", current: currentVersion, latest: release.version };
-}
-
-// The server to run: an explicit `c3.lsp.path`, then `c3ls` on PATH, then the install
-// we manage. `managed` says whether we own the binary and may replace it silently.
-export function resolveServerPath(context) {
-    const configured = vscode.workspace.getConfiguration("c3.lsp").get("path");
-    if (configured) return { path: configured, managed: false };
-
-    const onPath = findOnPath("c3ls");
-    if (onPath) return { path: onPath, managed: false, onPath: true };
-
-    const installed = context.globalState.get(STATE_PATH);
-    if (installed) return { path: installed, managed: true };
-
-    return null;
-}
-
-// Extension versions up to 0.3.6 recorded the downloaded server in `c3.lsp.path`.
-// Clear such values so they stop shadowing the managed install, keeping the path as
-// our own state when it still points somewhere useful. Without this, a leftover
-// pre-0.3 pherrymason/c3-lsp path pins the user to a server that cannot start, and
-// neither uninstalling the extension nor deleting globalStorage clears it.
-export async function migrateManagedPath(context) {
-    const configuration = vscode.workspace.getConfiguration("c3.lsp");
-    const configured = configuration.get("path");
-    if (configured && isManagedPath(context, configured)) {
-        // `c3.lsp.path` is machine-scoped, so Global is the only target it can be written to.
-        await configuration.update("path", undefined, true);
-        if (!context.globalState.get(STATE_PATH)) {
-            await context.globalState.update(STATE_PATH, configured);
+    if (result.state === "unknown" && result.binary) {
+        if (result.error && (await binaryExists(result.binary.path))) {
+            if (await reportUnrunnableServer(context, result.binary, result.error)) {
+                await restartServer(context);
+            }
+        } else {
+            await installLSP(context);
         }
     }
-
-    const installed = context.globalState.get(STATE_PATH);
-    if (installed && installed.includes("c3lsp_install")) {
-        await context.globalState.update(STATE_PATH, undefined);
-        await context.globalState.update(STATE_VERSION, undefined);
-        await context.globalState.update(STATE_VERIFIED, undefined);
-    }
+    return result;
 }
 
 // A compatibility probe is only meaningful for one (extension version, binary) pair:
@@ -350,7 +249,7 @@ function neverRan(probeError) {
 export async function startupFailure(binPath, probeError) {
     if (neverRan(probeError)) return probeError;
 
-    const { error } = await getVersion(binPath, "--version");
+    const { error } = await getVersion(binPath);
     return error || null;
 }
 
@@ -376,53 +275,12 @@ export function serverFailureReason(probeError) {
     return String(probeError?.message || "the server process could not be started");
 }
 
-// Async so a server that hangs on --version cannot block the extension host: this
-// runs on every activation that has an update check enabled.
-export async function getVersion(filePath, arg) {
-    try {
-        const { stdout } = await execFile(filePath, [arg], { timeout: PROBE_TIMEOUT_MS });
-        const match = stdout.match(/(\d+\.\d+\.\d+)/);
-        return { version: match ? semver.parse(match[1]) : null, error: null };
-    } catch (err) {
-        return { version: null, error: err };
-    }
-}
-
 export async function installLSP(context, release) {
-    if (!release) {
-        release = await fetchLatestRelease();
-        if (!release) {
-            vscode.window.showErrorMessage("Failed to fetch c3ls release information");
-            return;
-        }
-    }
-
-    const url = getAssetUrl(release);
-    if (!url) {
-        vscode.window.showErrorMessage(`No c3ls binary available for your platform: ${platform()} ${machine()}`);
-        return;
-    }
-
-    const lsPath = await downloadAndExtractArtifact(
-        "c3ls",
-        "c3ls",
-        vscode.Uri.joinPath(context.globalStorageUri, INSTALL_DIR),
-        url,
-        [],
-    );
-
-    if (!lsPath) {
-        vscode.window.showErrorMessage("Failed to install c3ls");
-        return null;
-    }
-
-    await context.globalState.update(STATE_PATH, lsPath);
-    await context.globalState.update(STATE_VERSION, release.tag);
+    const lsPath = await lspTool.install(context, release);
     // Drop any previous verification: a reinstall usually lands on the same path, and
-    // stamping here would trust a download that has never been run. The next start
+    // keeping the stamp would trust a download that has never been run. The next start
     // probes it once instead, so a corrupt or wrong-platform asset still self-heals.
-    await context.globalState.update(STATE_VERIFIED, undefined);
-
+    if (lsPath) await context.globalState.update(STATE_VERIFIED, undefined);
     return lsPath;
 }
 

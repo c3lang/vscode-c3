@@ -1,7 +1,7 @@
 import vscode from "vscode";
 import { spawn } from "child_process";
 import path from "path";
-import { resolveFormatterPath, supportsStdinFilepath } from "./c3fmt";
+import { fmtTool, supportsStdinFilepath } from "./c3fmt";
 import { formatterChoice } from "./utils";
 
 function runC3Fmt(text, formatterPath, filepathHint) {
@@ -62,7 +62,7 @@ export async function setupFormat(context) {
 
 	if (formatterChoice() !== "c3fmt") return;
 
-	const formatter = resolveFormatterPath(context);
+	const formatter = fmtTool.resolve(context);
 	if (!formatter) return;
 
 	// Resolved on first use and kept for the session: probing --help costs a process

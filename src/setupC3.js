@@ -1,8 +1,7 @@
 import vscode from "vscode";
 import {
+    lspTool,
     installLSP,
-    resolveServerPath,
-    migrateManagedPath,
     probeServer,
     isVerified,
     markVerified,
@@ -12,6 +11,7 @@ import {
     restartServer,
 } from "./lsp";
 import { binaryExists } from "./utils";
+import { Source } from "./tools";
 
 export async function setupC3(context) {
     const lsConfig = vscode.workspace.getConfiguration("c3.lsp");
@@ -19,9 +19,9 @@ export async function setupC3(context) {
     if (!lsConfig.get("enable")) return true;
     if (context.extensionMode === vscode.ExtensionMode.Test) return true;
 
-    await migrateManagedPath(context);
+    await lspTool.migrate(context);
 
-    let server = resolveServerPath(context);
+    let server = lspTool.resolve(context);
 
     // A fresh install falls through to the checks below rather than being handed
     // straight to the client: this is the one path that would otherwise start a
@@ -30,7 +30,7 @@ export async function setupC3(context) {
     if (!server) {
         const installedPath = await installLSP(context);
         if (!installedPath) return false;
-        server = { path: installedPath, managed: true };
+        server = { path: installedPath, source: Source.MANAGED };
     }
 
     // Checked before the verification stamp: the stamp says a probe once succeeded,
@@ -58,17 +58,13 @@ export async function setupC3(context) {
         // A binary we manage gets its own popup: a re-download is worth offering, but
         // only alongside the reason it may not help. A path the user set is theirs,
         // so there the offer is to switch to the managed server instead.
-        if (server.onPath) return reportBrokenOnPath(server, `The C3 language server at ${server.path} cannot run on this system: ${serverFailureReason(failure)}.`);
-        const answered = server.managed
-            ? reportUnrunnableServer(context, server, failure)
-            : askToInstallManaged(
-                context,
-                server,
-                `The C3 language server at ${server.path} cannot run on this system: ` +
-                `${serverFailureReason(failure)}.`,
-            );
-
-        repairInBackground(context, answered);
+        const reason = `The C3 language server at ${server.path} cannot run on this system: ` +
+            `${serverFailureReason(failure)}.`;
+        switch (server.source) {
+            case Source.PATH: return reportBrokenOnPath(reason);
+            case Source.MANAGED: repairInBackground(context, reportUnrunnableServer(context, server, failure)); break;
+            case Source.CUSTOM: repairInBackground(context, askToInstallManaged(context, reason)); break;
+        }
         // The user's answer lands long after this returns, so the client cannot be
         // started here — and must not be: spawning the broken binary would only
         // produce a stream of connection errors and unhandled rejections.
@@ -92,25 +88,25 @@ export async function setupC3(context) {
 // so ask before overriding their setting. Returns whether the install now holds a
 // server worth starting: a declined or failed repair leaves nothing to connect to.
 async function repair(context, server, reason) {
-    // Ours to replace, so there is nothing to ask and the caller can wait for the
-    // replacement.
-    if (server.managed) return Boolean(await installLSP(context));
-    if (server.onPath) return reportBrokenOnPath(server, reason);
-
-    repairInBackground(context, askToInstallManaged(context, server, reason));
-    return false;
+    switch (server.source) {
+        case Source.MANAGED: return Boolean(await installLSP(context));
+        case Source.PATH: return reportBrokenOnPath(reason);
+        case Source.CUSTOM:
+            repairInBackground(context, askToInstallManaged(context, reason));
+            return false;
+    }
 }
 
 // A managed install would not help: PATH would still win over it.
-function reportBrokenOnPath(server, reason) {
-    vscode.window.showErrorMessage(`${reason} It was found on PATH; fix or remove it, or set c3.lsp.path.`);
+function reportBrokenOnPath(reason) {
+    vscode.window.showErrorMessage(`${reason} It was found on PATH; fix or remove it, or set ${lspTool.settingId}.`);
     return false;
 }
 
-async function askToInstallManaged(context, server, reason) {
+async function askToInstallManaged(context, reason) {
     const choice = await vscode.window.showErrorMessage(
         `${reason} Install the server this extension manages instead? ` +
-        `This clears the c3.lsp.path setting.`,
+        `This clears the ${lspTool.settingId} setting.`,
         "Install managed server",
         "Ignore",
     );
@@ -119,7 +115,7 @@ async function askToInstallManaged(context, server, reason) {
 
     // Leaving the setting in place would shadow the fresh install and bring this
     // same prompt back on every activation.
-    await vscode.workspace.getConfiguration("c3.lsp").update("path", undefined, true);
+    await lspTool.clearCustomPath();
     return Boolean(await installLSP(context));
 }
 

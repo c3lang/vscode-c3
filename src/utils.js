@@ -7,16 +7,6 @@ import vscode from "vscode";
 
 const chmod = promisify(fs.chmod);
 
-// True when `binPath` sits inside this extension's globalStorage, i.e. it is a
-// binary we downloaded and therefore own, rather than a custom build the user
-// deliberately pointed us at.
-export function isManagedPath(context, binPath) {
-	if (!binPath) return false;
-	const root = path.resolve(context.globalStorageUri.fsPath);
-	const resolved = path.resolve(binPath);
-	return resolved === root || resolved.startsWith(root + path.sep);
-}
-
 // Whether to check for new releases of the managed binaries on startup. One setting
 // for both tools: `c3.lsp.checkForUpdate` and `c3.format.checkForUpdate` were
 // replaced by it outright, so a value left over in either of those is ignored.
@@ -59,17 +49,13 @@ export async function binaryExists(binPath) {
 }
 
 export async function downloadAndExtractArtifact(
-	/** e.g. `C3CLSP` */
+	/** Shown in the progress notification, e.g. `c3ls`. */
 	title,
-	/** e.g. `c3lsp` */
+	/** Binary to pick out of an archive, e.g. `c3ls`. */
 	executableName,
 	/** e.g. inside `context.globalStorageUri` */
 	installDir,
 	artifactUrl,
-	/** The expected sha256 hash (in hex) of the artifact/tarball. */
-	//sha256,
-	/** Extract arguments that should be passed to `tar`. e.g. `--strip-components=1` */
-	extraTarArgs,
 ) {
 	return await vscode.window.withProgress(
 		{
@@ -91,7 +77,7 @@ export async function downloadAndExtractArtifact(
 			});
 
 			const zipUri = vscode.Uri.joinPath(installDir, path.basename(artifactUrl));
-			// Delete old lsp folder
+			// Replace the whole install directory.
 			await vscode.workspace.fs.delete(installDir, { recursive: true, useTrash: false }).catch((err) => {});
 			await vscode.workspace.fs.createDirectory(installDir);
 			await vscode.workspace.fs.writeFile(zipUri, data);
