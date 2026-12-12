@@ -2,7 +2,8 @@
 
 ## Installation
 
-Install from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=c3.vscode-c3).
+Install from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=c3.vscode-c3)
+or [Open VSX](https://open-vsx.org/extension/c3/vscode-c3) (VSCodium and other forks).
 
 ### Building from source
 
@@ -14,13 +15,9 @@ npm install
 npm run build
 ```
 
-Building with bunx
-
-```bash
-bunx vsce package --no-dependencies
-```
-
-In vscode head over to the extensions section and click on the 3 dots. From there select "Install from VSIX ..." and select the newly created file
+This creates `vscode-c3.vsix`. In the extensions view, open the `...` menu, choose
+"Install from VSIX..." and select it. An extension installed this way is not
+updated automatically.
 
 ![](https://i.imgur.com/yv9C4AI.png)
 
@@ -43,23 +40,32 @@ You can override this behaviour in your VS Code settings:
 | `c3.tools.checkForUpdate` | Toggle the automatic update checks for both binaries. Replaces `c3.lsp.checkForUpdate` and `c3.format.checkForUpdate`, which are gone — clear them from your settings, they are ignored. |
 
 When a `path` is left empty, `c3ls` or `c3fmt` found on `PATH` is used as is;
-otherwise the extension downloads the binary and keeps it up to date for you.
+otherwise the extension downloads the binary and offers updates when a new release
+is out.
 
 ### Commands
 
-Both are in the command palette, and the settings UI links to them as buttons from
-the **Tools** section (`c3.tools.checkForUpdate`), which is its own settings group
-precisely because each command covers both tools rather than one of them.
+Both are in the command palette and linked from the **Tools** settings section
+(`c3.tools.checkForUpdate`). Each covers both tools.
 
 | Command | Purpose |
 | --- | --- |
 | `C3: Re-download tools (c3ls and c3fmt)` | Deletes the managed binaries in use and downloads their latest release, whatever version is installed. Use it when an install is damaged rather than outdated. |
 | `C3: Check for tool updates` | Runs the update check on demand — for when the automatic notification was dismissed or missed. Reports the result even when everything is up to date. |
 
-Both restart the language server and re-register the formatter afterwards, so no
-window reload is needed. Binaries from `PATH` or a custom `path` are left alone; for
-a custom `path` the command offers to clear it first, since it otherwise shadows the
-managed download.
+After an install, both restart the language server and re-register the formatter,
+so no window reload is needed. Binaries from `PATH` or a custom `path` are never
+replaced; re-download offers to clear a custom `path` first.
+
+## Development
+
+```bash
+npm run test:unit   # unit tests, plain Node
+npm test            # unit tests, then integration tests in VS Code
+```
+
+Releases are published by the manually triggered **Publish** workflow in GitHub
+Actions. Bump `version` in `package.json` first.
 
 ## Issues and contributing
 
